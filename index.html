@@ -644,6 +644,20 @@
           </div>
           <span class="settings-arrow">›</span>
         </div>
+        <div class="settings-item" onclick="forceReloadFromCloud()">
+          <div class="settings-item-left">
+            <div class="settings-icon blue">🔄</div>
+            <span class="settings-item-text">从云端重新拉取数据</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
+        <div class="settings-item" onclick="reloadPresetTemplate()">
+          <div class="settings-item-left">
+            <div class="settings-icon green">📋</div>
+            <span class="settings-item-text">重新加载预设工作日模板</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
         <div class="settings-item" onclick="exportData()">
           <div class="settings-item-left">
             <div class="settings-icon green">📤</div>
@@ -666,12 +680,16 @@
           <span class="settings-arrow">›</span>
         </div>
       </div>
+      <div class="settings-card" id="dataStatusCard">
+        <div class="settings-title">数据状态</div>
+        <div id="dataStatusContent" style="padding:8px 16px 14px;font-size:13px;color:var(--text-secondary);line-height:1.8;"></div>
+      </div>
       <div class="settings-card">
         <div class="settings-title">关于</div>
         <div class="settings-item">
           <div class="settings-item-left">
             <div class="settings-icon green">🌳</div>
-            <span class="settings-item-text">每日打卡 v2.0</span>
+            <span class="settings-item-text">每日打卡 v2.1</span>
           </div>
         </div>
       </div>
@@ -877,10 +895,16 @@
         // 使用 upsert 替代 check-then-insert，避免竞态条件
         const { error } = await sb.from('user_data').upsert(payload, { onConflict: 'id' });
         if (error) {
-          console.error('Sync upsert error:', error);
+          console.error('Sync upsert error:', error.message, error.code, error.details);
           lastSyncStatus = 'error';
+          // 首次同步失败时弹出提示（不要每次都弹）
+          if (!window._syncErrorShown) {
+            window._syncErrorShown = true;
+            showToast('⚠️ 云端同步失败: ' + (error.message || '请检查数据库配置'));
+          }
         } else {
           lastSyncStatus = 'synced';
+          window._syncErrorShown = false;
           console.log('Cloud sync success at', new Date().toLocaleTimeString());
         }
       } catch (e) {
@@ -895,15 +919,15 @@
       if (!sb || !currentUser) return null;
       try {
         const { data, error } = await sb.from('user_data').select('data').eq('id', currentUser.id).single();
-        if (error && error.code === 'PGRST116') return null; // no row
+        if (error && error.code === 'PGRST116') return null; // no row found — 正常情况
         if (error) {
-          console.error('Load from cloud error:', error);
-          return null;
+          console.error('Load from cloud error:', error.message, error.code);
+          throw error;  // 抛出错误让调用方知道加载失败了
         }
         return data?.data || null;
       } catch (e) {
-        console.error('Load from cloud failed:', e);
-        return null;
+        console.error('Load from cloud exception:', e);
+        throw e;  // 让调用方区分「无数据」和「加载失败」
       }
     }
 
@@ -1075,53 +1099,82 @@
         localStorage.removeItem(getUserStorageKey() + '_pending_sync');
       } catch(e) {}
 
-      // Load data: cloud first, fallback to local
+      // 加载数据：综合云端 + 本地，取最可靠的
       let cloudData = null;
+      let cloudLoadOk = false;
       try {
         cloudData = await loadFromCloud();
+        cloudLoadOk = true;  // 请求成功（即使返回 null 也算成功，说明云端确实没数据）
       } catch(e) {
         console.error('Cloud load failed during init:', e);
       }
       const localData = loadStateLocal();
 
-      if (hasPendingSync && localData && Object.keys(localData.templates || {}).length > 0) {
+      // 判断数据有效性的辅助函数
+      const hasTemplates = (d) => d && Object.keys(d.templates || {}).length > 0;
+      const hasRecords = (d) => d && Object.keys(d.records || {}).length > 0;
+
+      // 决策逻辑：选择最完整的数据源
+      let dataSource = 'none';
+      if (hasPendingSync && hasTemplates(localData)) {
         // 上次有未同步的本地更改 → 本地数据更可靠
         appState = localData;
-        if (!appState.dayRules) appState.dayRules = {};
-        if (!appState.dateOverrides) appState.dateOverrides = {};
-        if (!appState.records) appState.records = {};
-        console.log('Pending sync detected, using local data and syncing to cloud');
-        await syncToCloud();
-      } else if (cloudData && Object.keys(cloudData.templates || {}).length > 0) {
-        // 云端有有效数据 → 使用云端数据
+        dataSource = 'local (pending sync)';
+      } else if (hasTemplates(cloudData) && hasTemplates(localData)) {
+        // 两边都有数据 → 比较谁更新（用 records 数量作为启发式判断）
+        const cloudRecords = Object.keys(cloudData.records || {}).length;
+        const localRecords = Object.keys(localData.records || {}).length;
+        if (hasPendingSync || localRecords > cloudRecords) {
+          appState = localData;
+          dataSource = 'local (more records)';
+        } else {
+          appState = cloudData;
+          dataSource = 'cloud';
+        }
+      } else if (hasTemplates(cloudData)) {
         appState = cloudData;
-        if (!appState.dayRules) appState.dayRules = {};
-        if (!appState.dateOverrides) appState.dateOverrides = {};
-        if (!appState.records) appState.records = {};
-        saveStateLocal(); // cache locally
-        console.log('Loaded data from cloud');
-      } else if (localData && Object.keys(localData.templates || {}).length > 0) {
-        // 本地有有效数据 → 使用本地数据并同步到云端
+        dataSource = 'cloud';
+      } else if (hasTemplates(localData)) {
         appState = localData;
-        if (!appState.dayRules) appState.dayRules = {};
-        if (!appState.dateOverrides) appState.dateOverrides = {};
-        if (!appState.records) appState.records = {};
-        console.log('Loaded data from local, syncing to cloud');
-        await syncToCloud();
-      } else if (cloudData) {
-        // 云端有数据但模板为空（可能是清除后的状态）
-        appState = cloudData;
-        if (!appState.dayRules) appState.dayRules = {};
-        if (!appState.dateOverrides) appState.dateOverrides = {};
-        if (!appState.records) appState.records = {};
-        saveStateLocal();
+        dataSource = 'local';
+      } else if (hasRecords(cloudData) || hasRecords(localData)) {
+        // 有打卡记录但模板丢了 → 保留记录，补上预设模板
+        appState = hasRecords(cloudData) ? cloudData : localData;
+        loadPresetWorkday();  // 补回模板
+        dataSource = 'recovered (records kept, preset reloaded)';
       } else {
         // 全新用户 → 加载预设模板
         appState = getDefaultState();
         loadPresetWorkday();
-        saveStateLocal();
+        dataSource = 'new user (preset loaded)';
+      }
+
+      // 确保必要字段存在
+      if (!appState.templates) appState.templates = {};
+      if (!appState.dayRules) appState.dayRules = {};
+      if (!appState.dateOverrides) appState.dateOverrides = {};
+      if (!appState.records) appState.records = {};
+
+      // 最终兜底：如果经过上面所有逻辑模板还是空的，加载预设
+      if (Object.keys(appState.templates).length === 0) {
+        loadPresetWorkday();
+        dataSource += ' + preset fallback';
+      }
+
+      console.log('Data loaded from:', dataSource,
+        '| Templates:', Object.keys(appState.templates).length,
+        '| Records:', Object.keys(appState.records).length);
+
+      // 保存到本地并同步到云端
+      saveStateLocal();
+      if (cloudLoadOk) {
+        // 只在云端连接正常时同步（避免覆盖云端好数据）
         await syncToCloud();
-        console.log('New user: loaded preset and synced');
+      }
+
+      // 如果云端加载失败，提示用户
+      if (!cloudLoadOk) {
+        setTimeout(() => showToast('⚠️ 云端连接失败，使用本地数据'), 1000);
       }
 
       renderAll();
@@ -1292,7 +1345,7 @@
     function renderAll() {
       renderHeader(); renderProgress(); renderTaskList();
       renderCalendar(); renderTemplateList(); renderDayRules();
-      renderStats(); renderUserCard();
+      renderStats(); renderUserCard(); renderDataStatus();
     }
 
     function renderHeader() { document.getElementById('headerDate').textContent = formatDateCN(currentViewDate); }
@@ -1457,6 +1510,68 @@
       document.getElementById(id).classList.add('active');
       document.querySelector(`[data-tab="${id}"]`).classList.add('active');
       if (id==='tabCalendar') { renderCalendar(); renderStats(); }
+      if (id==='tabSettings') { renderDataStatus(); }
+    }
+
+    // ===== 数据状态诊断 =====
+    function renderDataStatus() {
+      const c = document.getElementById('dataStatusContent');
+      if (!c) return;
+      const tplCount = Object.keys(appState.templates || {}).length;
+      const recordCount = Object.keys(appState.records || {}).length;
+      const ruleCount = Object.keys(appState.dayRules || {}).length;
+      const syncStatus = lastSyncStatus === 'synced' ? '✅ 已同步' : lastSyncStatus === 'error' ? '❌ 失败' : lastSyncStatus === 'syncing' ? '🔄 同步中' : '⏸ 未同步';
+      const uid = currentUser?.id ? currentUser.id.substring(0, 8) + '...' : '无';
+      const storageKey = getUserStorageKey();
+      const localExists = !!localStorage.getItem(storageKey);
+      c.innerHTML = `
+        <div>模板数量：<strong>${tplCount}</strong></div>
+        <div>打卡记录天数：<strong>${recordCount}</strong></div>
+        <div>日期规则：<strong>${ruleCount}</strong> 条</div>
+        <div>云端状态：<strong>${syncStatus}</strong></div>
+        <div>本地缓存：<strong>${localExists ? '有' : '无'}</strong></div>
+        <div>用户ID：<code style="font-size:11px;background:#f0f0f0;padding:1px 4px;border-radius:3px;">${uid}</code></div>
+        <div>存储键：<code style="font-size:11px;background:#f0f0f0;padding:1px 4px;border-radius:3px;">${storageKey}</code></div>
+      `;
+    }
+
+    // ===== 从云端强制重新拉取 =====
+    async function forceReloadFromCloud() {
+      if (!sb || !currentUser) { showToast('未连接云端'); return; }
+      if (!confirm('将从云端重新拉取数据，覆盖本地，确定？')) return;
+      showToast('正在从云端拉取...');
+      try {
+        const cloudData = await loadFromCloud();
+        if (cloudData && Object.keys(cloudData.templates || {}).length > 0) {
+          appState = cloudData;
+          if (!appState.dayRules) appState.dayRules = {};
+          if (!appState.dateOverrides) appState.dateOverrides = {};
+          if (!appState.records) appState.records = {};
+          saveStateLocal();
+          renderAll();
+          showToast('✅ 云端数据已恢复（' + Object.keys(appState.templates).length + ' 个模板）');
+        } else if (cloudData) {
+          showToast('⚠️ 云端数据没有模板');
+        } else {
+          showToast('⚠️ 云端没有找到数据');
+        }
+      } catch(e) {
+        showToast('❌ 拉取失败: ' + (e.message || '网络错误'));
+      }
+    }
+
+    // ===== 重新加载预设模板 =====
+    function reloadPresetTemplate() {
+      const existing = Object.keys(appState.templates).find(k => k === 'tpl_workday_preset');
+      const msg = existing
+        ? '预设工作日模板已存在，重新加载将覆盖它。确定？'
+        : '将添加预设工作日模板（周一至周五），确定？';
+      if (!confirm(msg)) return;
+      loadPresetWorkday();
+      saveState();
+      syncNow();
+      renderAll();
+      showToast('✅ 预设模板已加载');
     }
 
     // ===== Modals & Templates =====
