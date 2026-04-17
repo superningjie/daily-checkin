@@ -828,6 +828,8 @@
     let editingTemplateId = null;
     let syncTimer = null;
     let lastSyncStatus = 'idle'; // idle | syncing | synced | error
+    let authInitialized = false;  // 防止 onAuthReady 被多次调用
+    let syncInProgress = false;   // 防止并发同步
 
     function getDefaultState() {
       return { templates: {}, dayRules: {}, dateOverrides: {}, records: {}, createdAt: new Date().toISOString() };
@@ -860,22 +862,32 @@
     }
 
     // ===== Cloud Sync (Supabase) =====
-    async function syncToCloud() {
+    async function syncToCloud(force) {
       if (!sb || !currentUser) return;
+      if (syncInProgress && !force) return; // 防止并发同步
+      syncInProgress = true;
       lastSyncStatus = 'syncing';
       renderUserCard();
       try {
-        const { data: existing } = await sb.from('user_data').select('id').eq('id', currentUser.id).single();
-        if (existing) {
-          await sb.from('user_data').update({ data: appState }).eq('id', currentUser.id);
+        const payload = {
+          id: currentUser.id,
+          data: appState,
+          updated_at: new Date().toISOString()
+        };
+        // 使用 upsert 替代 check-then-insert，避免竞态条件
+        const { error } = await sb.from('user_data').upsert(payload, { onConflict: 'id' });
+        if (error) {
+          console.error('Sync upsert error:', error);
+          lastSyncStatus = 'error';
         } else {
-          await sb.from('user_data').insert({ id: currentUser.id, data: appState });
+          lastSyncStatus = 'synced';
+          console.log('Cloud sync success at', new Date().toLocaleTimeString());
         }
-        lastSyncStatus = 'synced';
       } catch (e) {
         console.error('Sync to cloud failed:', e);
         lastSyncStatus = 'error';
       }
+      syncInProgress = false;
       renderUserCard();
     }
 
@@ -884,7 +896,10 @@
       try {
         const { data, error } = await sb.from('user_data').select('data').eq('id', currentUser.id).single();
         if (error && error.code === 'PGRST116') return null; // no row
-        if (error) throw error;
+        if (error) {
+          console.error('Load from cloud error:', error);
+          return null;
+        }
         return data?.data || null;
       } catch (e) {
         console.error('Load from cloud failed:', e);
@@ -895,15 +910,42 @@
     function scheduleSyncToCloud() {
       if (!sb || !currentUser) return;
       if (syncTimer) clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => syncToCloud(), 5000); // 5 seconds debounce
+      syncTimer = setTimeout(() => syncToCloud(), 3000); // 3秒防抖（从5秒缩短）
+    }
+
+    // 立即同步（用于关键操作后，如保存模板、删除模板）
+    function syncNow() {
+      if (!sb || !currentUser) return;
+      if (syncTimer) clearTimeout(syncTimer);
+      syncToCloud();
     }
 
     async function manualSync() {
       if (!sb || !currentUser) { showToast('未连接云端'); return; }
       showToast('同步中...');
-      await syncToCloud();
+      await syncToCloud(true);
       showToast(lastSyncStatus === 'synced' ? '☁️ 同步成功' : '同步失败，请重试');
     }
+
+    // 页面隐藏/关闭时立即同步
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && sb && currentUser && syncTimer) {
+        clearTimeout(syncTimer);
+        syncTimer = null;
+        syncToCloud();
+      }
+    });
+    window.addEventListener('beforeunload', () => {
+      // beforeunload 中无法可靠执行异步操作，确保 localStorage 是最新的
+      saveStateLocal();
+      // 如果有未完成的同步，标记一下，下次打开时优先从本地恢复
+      if (syncTimer) {
+        clearTimeout(syncTimer);
+        try {
+          localStorage.setItem(getUserStorageKey() + '_pending_sync', 'true');
+        } catch(e) {}
+      }
+    });
 
     // ===== Auth =====
     function showAuthError(msg) {
@@ -1005,38 +1047,81 @@
     async function handleLogout() {
       if (!confirm('确定要退出登录吗？')) return;
       // Sync before logout
-      if (syncTimer) { clearTimeout(syncTimer); await syncToCloud(); }
+      if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
+      await syncToCloud(true);
       if (sb) await sb.auth.signOut();
       currentUser = null;
+      authInitialized = false;  // 重置初始化标志
       appState = getDefaultState();
       document.getElementById('mainApp').style.display = 'none';
       document.getElementById('authScreen').classList.remove('hidden');
     }
 
     async function onAuthReady(user) {
+      // 防止重复初始化（onAuthStateChange + getSession 都可能触发）
+      if (authInitialized && currentUser?.id === user.id) {
+        console.log('onAuthReady: already initialized for this user, skipping');
+        return;
+      }
+      authInitialized = true;
       currentUser = user;
       document.getElementById('authScreen').classList.add('hidden');
       document.getElementById('mainApp').style.display = '';
 
+      // 检查是否有上次未完成的同步（浏览器关闭时数据没来得及同步到云端）
+      let hasPendingSync = false;
+      try {
+        hasPendingSync = localStorage.getItem(getUserStorageKey() + '_pending_sync') === 'true';
+        localStorage.removeItem(getUserStorageKey() + '_pending_sync');
+      } catch(e) {}
+
       // Load data: cloud first, fallback to local
-      const cloudData = await loadFromCloud();
+      let cloudData = null;
+      try {
+        cloudData = await loadFromCloud();
+      } catch(e) {
+        console.error('Cloud load failed during init:', e);
+      }
       const localData = loadStateLocal();
 
-      if (cloudData) {
+      if (hasPendingSync && localData && Object.keys(localData.templates || {}).length > 0) {
+        // 上次有未同步的本地更改 → 本地数据更可靠
+        appState = localData;
+        if (!appState.dayRules) appState.dayRules = {};
+        if (!appState.dateOverrides) appState.dateOverrides = {};
+        if (!appState.records) appState.records = {};
+        console.log('Pending sync detected, using local data and syncing to cloud');
+        await syncToCloud();
+      } else if (cloudData && Object.keys(cloudData.templates || {}).length > 0) {
+        // 云端有有效数据 → 使用云端数据
         appState = cloudData;
         if (!appState.dayRules) appState.dayRules = {};
         if (!appState.dateOverrides) appState.dateOverrides = {};
+        if (!appState.records) appState.records = {};
         saveStateLocal(); // cache locally
-      } else if (localData) {
+        console.log('Loaded data from cloud');
+      } else if (localData && Object.keys(localData.templates || {}).length > 0) {
+        // 本地有有效数据 → 使用本地数据并同步到云端
         appState = localData;
-        // Push local data to cloud for first time
+        if (!appState.dayRules) appState.dayRules = {};
+        if (!appState.dateOverrides) appState.dateOverrides = {};
+        if (!appState.records) appState.records = {};
+        console.log('Loaded data from local, syncing to cloud');
         await syncToCloud();
+      } else if (cloudData) {
+        // 云端有数据但模板为空（可能是清除后的状态）
+        appState = cloudData;
+        if (!appState.dayRules) appState.dayRules = {};
+        if (!appState.dateOverrides) appState.dateOverrides = {};
+        if (!appState.records) appState.records = {};
+        saveStateLocal();
       } else {
-        // Brand new user → load preset template
+        // 全新用户 → 加载预设模板
         appState = getDefaultState();
         loadPresetWorkday();
         saveStateLocal();
         await syncToCloud();
+        console.log('New user: loaded preset and synced');
       }
 
       renderAll();
@@ -1351,7 +1436,7 @@
     function setDayRule(day, tid) {
       for (const [id,days] of Object.entries(appState.dayRules)) { appState.dayRules[id]=days.filter(d=>d!==day); if (!appState.dayRules[id].length) delete appState.dayRules[id]; }
       if (tid) { if (!appState.dayRules[tid]) appState.dayRules[tid]=[]; appState.dayRules[tid].push(day); }
-      saveState(); renderAll();
+      saveState(); syncNow(); renderAll();
     }
 
     // ===== User Card (Settings) =====
@@ -1395,7 +1480,7 @@
       const id=generateId(); appState.templates[id]={name,categories:cats};
       const days=[]; document.querySelectorAll('#applyDays .day-type-item.workday').forEach(e=>days.push(parseInt(e.dataset.day)));
       if (days.length) { for (const [t,d] of Object.entries(appState.dayRules)) { appState.dayRules[t]=d.filter(x=>!days.includes(x)); if(!appState.dayRules[t].length) delete appState.dayRules[t]; } appState.dayRules[id]=days; }
-      saveState(); closeModal('importModal'); showToast('模板已保存！'); renderAll();
+      saveState(); syncNow(); closeModal('importModal'); showToast('模板已保存！'); renderAll();
     }
     function editTemplate(id) {
       editingTemplateId=id; const t=appState.templates[id]; if (!t) return;
@@ -1416,12 +1501,12 @@
       delete appState.dayRules[editingTemplateId];
       for (const [t,d] of Object.entries(appState.dayRules)) { appState.dayRules[t]=d.filter(x=>!days.includes(x)); if(!appState.dayRules[t].length) delete appState.dayRules[t]; }
       if (days.length) appState.dayRules[editingTemplateId]=days;
-      saveState(); closeModal('editTemplateModal'); showToast('模板已更新'); renderAll();
+      saveState(); syncNow(); closeModal('editTemplateModal'); showToast('模板已更新'); renderAll();
     }
     function deleteTemplate(id) {
       if (!confirm('确定要删除这个模板吗？')) return;
       delete appState.templates[id]; delete appState.dayRules[id];
-      saveState(); showToast('模板已删除'); renderAll();
+      saveState(); syncNow(); showToast('模板已删除'); renderAll();
     }
 
     // ===== Date Picker =====
@@ -1443,7 +1528,7 @@
         r.onload=ev=>{
           try {
             const d=JSON.parse(ev.target.result);
-            if (d.templates) { appState=d; if(!appState.dayRules) appState.dayRules={}; if(!appState.dateOverrides) appState.dateOverrides={}; saveState(); renderAll(); showToast('数据已导入'); }
+            if (d.templates) { appState=d; if(!appState.dayRules) appState.dayRules={}; if(!appState.dateOverrides) appState.dateOverrides={}; saveState(); syncNow(); renderAll(); showToast('数据已导入'); }
             else showToast('无效的数据文件');
           } catch(err) { showToast('数据格式错误'); }
         };
@@ -1453,7 +1538,7 @@
     }
     function confirmClearData() {
       if (confirm('确定要清除所有数据吗？') && confirm('再次确认：所有模板和打卡记录都将被删除。')) {
-        appState=getDefaultState(); saveState(); renderAll(); showToast('数据已清除');
+        appState=getDefaultState(); saveState(); syncNow(); renderAll(); showToast('数据已清除');
       }
     }
 
@@ -1507,25 +1592,37 @@
         return;
       }
 
-      // Listen for auth changes
+      // Listen for auth changes (Supabase v2 会自动触发 INITIAL_SESSION)
       sb.auth.onAuthStateChange(async (event, session) => {
-        if (session?.user) {
-          await onAuthReady(session.user);
-          checkRecoveryToken();
+        console.log('Auth event:', event, session?.user?.email);
+        if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+          if (session?.user) {
+            await onAuthReady(session.user);
+            checkRecoveryToken();
+          }
         } else if (event === 'SIGNED_OUT') {
           currentUser = null;
+          authInitialized = false;
           document.getElementById('mainApp').style.display = 'none';
           document.getElementById('authScreen').classList.remove('hidden');
+        } else if (event === 'TOKEN_REFRESHED') {
+          // Token 刷新后更新 currentUser 引用
+          if (session?.user) currentUser = session.user;
         }
       });
 
-      // Check existing session
-      const { data: { session } } = await sb.auth.getSession();
-      if (session?.user) {
-        await onAuthReady(session.user);
-        checkRecoveryToken();
-      }
-      // If no session, auth screen is already visible
+      // 备用方案：如果 onAuthStateChange 的 INITIAL_SESSION 未触发
+      // 等待短暂延时后检查
+      setTimeout(async () => {
+        if (!authInitialized) {
+          console.log('Fallback: checking session via getSession');
+          const { data: { session } } = await sb.auth.getSession();
+          if (session?.user) {
+            await onAuthReady(session.user);
+            checkRecoveryToken();
+          }
+        }
+      }, 1500);
     }
 
     // Enter key support for auth forms
