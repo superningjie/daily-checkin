@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>每日打卡 - Daily Check</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1B5E20">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="每日打卡">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #F0EDE4;
+      --card: #FFFFFF;
+      --primary: #2E7D32;
+      --primary-dark: #1B5E20;
+      --primary-light: #4CAF50;
+      --primary-lighter: #81C784;
+      --primary-bg: #E8F5E9;
+      --accent: #FF6D00;
+      --accent-light: #FFF3E0;
+      --accent-bg: #FFF8E1;
+      --text: #263238;
+      --text-secondary: #78909C;
+      --text-light: #B0BEC5;
+      --border: #E8E4DC;
+      --danger: #E53935;
+      --danger-bg: #FFEBEE;
+      --shadow: 0 2px 16px rgba(0,0,0,0.06);
+      --shadow-lg: 0 8px 32px rgba(0,0,0,0.1);
+      --radius: 16px;
+      --radius-sm: 10px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      padding-bottom: calc(70px + var(--safe-bottom));
+    }
+
+    /* ===== Auth Screen ===== */
+    .auth-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 500;
+      background: linear-gradient(160deg, #1B5E20 0%, #2E7D32 40%, #388E3C 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .auth-screen.hidden { display: none; }
+    .auth-logo { font-size: 56px; margin-bottom: 8px; }
+    .auth-brand { color: white; font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+    .auth-tagline { color: rgba(255,255,255,0.7); font-size: 14px; margin-bottom: 28px; }
+    .auth-card {
+      background: white;
+      border-radius: 20px;
+      width: 100%;
+      max-width: 380px;
+      padding: 24px;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+    }
+    .auth-tabs {
+      display: flex;
+      background: #f0f0f0;
+      border-radius: 10px;
+      padding: 3px;
+      margin-bottom: 20px;
+    }
+    .auth-tab {
+      flex: 1;
+      text-align: center;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      background: none;
+      font-family: inherit;
+      color: var(--text-secondary);
+      transition: all 0.2s;
+    }
+    .auth-tab.active {
+      background: white;
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+    }
+    .auth-form { display: none; }
+    .auth-form.active { display: block; }
+    .auth-input-group { margin-bottom: 14px; }
+    .auth-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .auth-input {
+      width: 100%;
+      padding: 11px 14px;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      outline: none;
+      font-family: inherit;
+      transition: border-color 0.2s;
+    }
+    .auth-input:focus { border-color: var(--primary); }
+    .auth-btn {
+      width: 100%;
+      padding: 13px;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.2s;
+      margin-top: 4px;
+    }
+    .auth-btn:active { transform: scale(0.97); }
+    .auth-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .auth-error {
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .auth-error.show { display: block; }
+    .auth-link {
+      text-align: center;
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .auth-link a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .auth-success {
+      background: var(--primary-bg);
+      color: var(--primary-dark);
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .auth-success.show { display: block; }
+
+    /* ===== Header ===== */
+    .header {
+      background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 50%, #388E3C 100%);
+      color: white;
+      padding: calc(env(safe-area-inset-top, 20px) + 12px) 20px 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .header::before {
+      content: '';
+      position: absolute;
+      top: -50%; left: -50%;
+      width: 200%; height: 200%;
+      background: radial-gradient(circle at 30% 70%, rgba(255,255,255,0.05) 0%, transparent 50%);
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      position: relative;
+      z-index: 1;
+    }
+    .header-title { font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }
+    .header-date { font-size: 13px; opacity: 0.85; margin-top: 2px; }
+    .header-actions { display: flex; gap: 8px; }
+    .header-btn {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255,255,255,0.15);
+      color: white;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s;
+    }
+    .header-btn:active { background: rgba(255,255,255,0.3); }
+
+    /* ===== Tree & Progress Section ===== */
+    .progress-section {
+      background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 50%, #388E3C 100%);
+      padding: 0 20px 24px;
+      text-align: center;
+      color: white;
+      position: relative;
+    }
+    .tree-container { position: relative; width: 140px; height: 140px; margin: 0 auto 12px; }
+    .progress-ring { transform: rotate(-90deg); width: 140px; height: 140px; }
+    .progress-ring-bg { fill: none; stroke: rgba(255,255,255,0.15); stroke-width: 6; }
+    .progress-ring-fill {
+      fill: none; stroke: #81C784; stroke-width: 6; stroke-linecap: round;
+      stroke-dasharray: 408.41; stroke-dashoffset: 408.41;
+      transition: stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .tree-icon {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 48px;
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .progress-text { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
+    .progress-sub { font-size: 13px; opacity: 0.8; }
+    .streak-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,0.15);
+      backdrop-filter: blur(10px);
+      border-radius: 20px; padding: 6px 14px; margin-top: 12px;
+      font-size: 14px; font-weight: 600;
+    }
+
+    /* ===== Tab Content ===== */
+    .tab-content { display: none; padding: 16px 16px 0; }
+    .tab-content.active { display: block; }
+
+    /* ===== Task Cards ===== */
+    .category-card {
+      background: var(--card); border-radius: var(--radius);
+      box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden;
+      animation: slideUp 0.3s ease;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .category-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; cursor: pointer; user-select: none;
+    }
+    .category-left { display: flex; align-items: center; gap: 10px; }
+    .category-emoji { font-size: 22px; }
+    .category-name { font-size: 16px; font-weight: 600; color: var(--text); }
+    .category-count {
+      font-size: 12px; color: var(--text-secondary); background: var(--primary-bg);
+      border-radius: 10px; padding: 2px 8px; font-weight: 500;
+    }
+    .category-count.done { background: var(--primary); color: white; }
+    .category-tasks { padding: 0 16px 8px; }
+    .task-item {
+      display: flex; align-items: center; padding: 10px 0;
+      border-bottom: 1px solid var(--border); transition: all 0.2s; gap: 12px;
+    }
+    .task-item:last-child { border-bottom: none; }
+    .task-item.completed .task-text { text-decoration: line-through; color: var(--text-light); }
+    .task-checkbox {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 2.5px solid var(--border); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      background: transparent; position: relative;
+    }
+    .task-checkbox.checked {
+      border-color: var(--primary); background: var(--primary);
+      animation: checkPop 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .task-checkbox.checked::after {
+      content: ''; width: 8px; height: 13px;
+      border: solid white; border-width: 0 2.5px 2.5px 0;
+      transform: rotate(45deg) translate(-1px, -1px);
+    }
+    @keyframes checkPop { 0%{transform:scale(1)} 30%{transform:scale(1.25)} 60%{transform:scale(0.95)} 100%{transform:scale(1)} }
+    .task-text { flex: 1; font-size: 15px; line-height: 1.4; color: var(--text); transition: all 0.3s; }
+    .task-time { font-size: 11px; color: var(--text-light); white-space: nowrap; }
+
+    /* ===== Empty State ===== */
+    .empty-state { text-align: center; padding: 48px 24px; color: var(--text-secondary); }
+    .empty-icon { font-size: 56px; margin-bottom: 16px; }
+    .empty-title { font-size: 18px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
+    .empty-desc { font-size: 14px; line-height: 1.6; margin-bottom: 20px; }
+    .empty-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--primary); color: white; border: none;
+      border-radius: 24px; padding: 12px 24px; font-size: 15px;
+      font-weight: 600; cursor: pointer; transition: transform 0.2s;
+    }
+    .empty-btn:active { transform: scale(0.96); }
+
+    /* ===== Calendar ===== */
+    .calendar-section {
+      background: var(--card); border-radius: var(--radius);
+      box-shadow: var(--shadow); padding: 20px; margin-bottom: 14px;
+    }
+    .calendar-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .calendar-month { font-size: 17px; font-weight: 700; }
+    .calendar-btn {
+      width: 32px; height: 32px; border-radius: 50%; border: none;
+      background: var(--primary-bg); color: var(--primary);
+      font-size: 16px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .calendar-btn:active { background: var(--primary-lighter); }
+    .calendar-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin-bottom: 8px; }
+    .calendar-weekday { font-size: 12px; color: var(--text-secondary); font-weight: 500; padding: 4px 0; }
+    .calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .calendar-day {
+      aspect-ratio: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      border-radius: 10px; font-size: 14px; cursor: pointer;
+      position: relative; transition: all 0.2s;
+    }
+    .calendar-day.empty { cursor: default; }
+    .calendar-day.today { font-weight: 700; color: var(--primary); }
+    .calendar-day.today::before { content:''; position:absolute; inset:2px; border-radius:10px; border:2px solid var(--primary); }
+    .calendar-day .day-num { z-index: 1; line-height: 1; }
+    .calendar-day .day-dot { width:5px; height:5px; border-radius:50%; margin-top:3px; z-index:1; }
+    .calendar-day.completion-full { background: var(--primary); color: white; }
+    .calendar-day.completion-high { background: #C8E6C9; }
+    .calendar-day.completion-mid { background: #E8F5E9; }
+    .calendar-day.completion-low { background: #FFF8E1; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .stat-card { background: var(--card); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 16px; text-align: center; }
+    .stat-value { font-size: 24px; font-weight: 700; color: var(--primary); }
+    .stat-value.accent { color: var(--accent); }
+    .stat-label { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+
+    /* ===== Settings ===== */
+    .settings-card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
+    .settings-title { font-size: 16px; font-weight: 600; padding: 16px 16px 8px; color: var(--text); }
+    .settings-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; cursor: pointer; transition: background 0.15s;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-item:last-child { border-bottom: none; }
+    .settings-item:active { background: #f5f5f5; }
+    .settings-item-left { display: flex; align-items: center; gap: 12px; }
+    .settings-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center; font-size: 18px;
+    }
+    .settings-icon.green { background: var(--primary-bg); }
+    .settings-icon.orange { background: var(--accent-light); }
+    .settings-icon.red { background: var(--danger-bg); }
+    .settings-icon.blue { background: #E3F2FD; }
+    .settings-item-text { font-size: 15px; }
+    .settings-arrow { color: var(--text-light); font-size: 18px; }
+
+    /* ===== Bottom Tab Bar ===== */
+    .tab-bar {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      display: flex; justify-content: space-around;
+      padding: 8px 0 calc(8px + var(--safe-bottom));
+      border-top: 1px solid rgba(0,0,0,0.06); z-index: 100;
+    }
+    .tab-item {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      padding: 4px 16px; cursor: pointer; color: var(--text-light);
+      transition: color 0.2s; border: none; background: none; font-family: inherit;
+    }
+    .tab-item.active { color: var(--primary); }
+    .tab-icon { font-size: 22px; }
+    .tab-label { font-size: 11px; font-weight: 500; }
+
+    /* ===== Modal ===== */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      z-index: 200; display: none; align-items: flex-end;
+      justify-content: center; animation: fadeIn 0.2s;
+    }
+    .modal-overlay.show { display: flex; }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+    .modal-content {
+      background: var(--card); border-radius: 20px 20px 0 0;
+      width: 100%; max-width: 500px; max-height: 85vh;
+      overflow-y: auto; padding: 20px;
+      animation: slideUpModal 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      padding-bottom: calc(20px + var(--safe-bottom));
+    }
+    @keyframes slideUpModal { from{transform:translateY(100%)} to{transform:translateY(0)} }
+    .modal-handle { width: 36px; height: 4px; background: var(--border); border-radius: 2px; margin: 0 auto 16px; }
+    .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+
+    /* ===== Forms ===== */
+    .form-group { margin-bottom: 16px; }
+    .form-label { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 8px; display: block; }
+    .form-textarea {
+      width: 100%; min-height: 180px;
+      border: 2px solid var(--border); border-radius: var(--radius-sm);
+      padding: 12px; font-size: 14px;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      line-height: 1.6; resize: vertical; outline: none; transition: border-color 0.2s;
+    }
+    .form-textarea:focus { border-color: var(--primary); }
+    .form-hint { font-size: 12px; color: var(--text-secondary); margin-top: 6px; line-height: 1.5; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: none; border-radius: 12px; padding: 12px 24px;
+      font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: all 0.2s; font-family: inherit;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-outline { background: transparent; color: var(--primary); border: 2px solid var(--primary); }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-block { width: 100%; }
+    .btn-sm { padding: 8px 16px; font-size: 13px; }
+
+    .file-upload {
+      border: 2px dashed var(--border); border-radius: var(--radius-sm);
+      padding: 24px; text-align: center; cursor: pointer; transition: all 0.2s;
+    }
+    .file-upload:hover, .file-upload.drag-over { border-color: var(--primary); background: var(--primary-bg); }
+    .file-upload-icon { font-size: 36px; margin-bottom: 8px; }
+    .file-upload-text { font-size: 14px; color: var(--text-secondary); }
+    .file-upload input { display: none; }
+
+    /* ===== Day Type Grid ===== */
+    .day-type-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 16px; }
+    .day-type-item {
+      text-align: center; padding: 8px 4px; border-radius: 8px; cursor: pointer;
+      font-size: 13px; border: 2px solid var(--border); transition: all 0.2s;
+    }
+    .day-type-item.workday { border-color: var(--primary); background: var(--primary-bg); color: var(--primary); }
+
+    /* ===== Confetti ===== */
+    .confetti-container { position: fixed; top:0; left:0; width:100%; height:100%; pointer-events: none; z-index: 300; overflow: hidden; }
+    .confetti { position: absolute; width: 10px; height: 10px; border-radius: 2px; animation: confettiFall 1.5s ease-out forwards; }
+    @keyframes confettiFall { 0%{transform:translateY(0) rotate(0deg) scale(1); opacity:1} 100%{transform:translateY(100vh) rotate(720deg) scale(0.3); opacity:0} }
+
+    /* ===== Toast ===== */
+    .toast {
+      position: fixed; top: 50%; left: 50%;
+      transform: translate(-50%, -50%) scale(0.8);
+      background: rgba(0,0,0,0.75); color: white;
+      padding: 12px 24px; border-radius: 12px;
+      font-size: 14px; font-weight: 500; z-index: 400;
+      opacity: 0; transition: all 0.3s; pointer-events: none; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    .selected-day-detail { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; margin-bottom: 14px; }
+    .selected-day-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .selected-day-title { font-size: 16px; font-weight: 600; }
+    .selected-day-badge { font-size: 12px; padding: 3px 10px; border-radius: 10px; font-weight: 500; }
+    .mini-task { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+    .mini-check { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); flex-shrink: 0; }
+    .mini-check.done { border-color: var(--primary); background: var(--primary); position: relative; }
+    .mini-check.done::after { content:''; position:absolute; left:4px; top:1px; width:5px; height:9px; border:solid white; border-width:0 2px 2px 0; transform:rotate(45deg); }
+    .mini-task.is-done { color: var(--text-light); text-decoration: line-through; }
+
+    .section-label { font-size: 13px; font-weight: 600; color: var(--text-secondary); padding: 12px 4px 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .danger-text { color: var(--danger); }
+
+    /* ===== Sync indicator ===== */
+    .sync-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--primary-lighter); margin-right: 6px; vertical-align: middle;
+    }
+    .sync-dot.syncing { animation: pulse 1s infinite; background: var(--accent); }
+    .sync-dot.error { background: var(--danger); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    /* ===== User Avatar ===== */
+    .user-avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--primary-bg); color: var(--primary);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; flex-shrink: 0;
+    }
+    .user-info-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 16px; border-bottom: 1px solid var(--border);
+    }
+    .user-email { font-size: 14px; color: var(--text); word-break: break-all; }
+    .user-sync-status { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+    ::-webkit-scrollbar { width: 0; background: transparent; }
+  </style>
+</head>
+<body>
+
+  <!-- ===== Auth Screen ===== -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-logo">🌳</div>
+    <div class="auth-brand">每日打卡</div>
+    <div class="auth-tagline">坚持打卡，遇见更好的自己</div>
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button class="auth-tab active" onclick="switchAuthTab('login')">登录</button>
+        <button class="auth-tab" onclick="switchAuthTab('register')">注册</button>
+      </div>
+      <div class="auth-error" id="authError"></div>
+      <div class="auth-success" id="authSuccess"></div>
+
+      <!-- Login Form -->
+      <div class="auth-form active" id="loginForm">
+        <div class="auth-input-group">
+          <label class="auth-label">邮箱</label>
+          <input class="auth-input" type="email" id="loginEmail" placeholder="your@email.com" autocomplete="email">
+        </div>
+        <div class="auth-input-group">
+          <label class="auth-label">密码</label>
+          <input class="auth-input" type="password" id="loginPassword" placeholder="输入密码" autocomplete="current-password">
+        </div>
+        <button class="auth-btn" onclick="handleLogin()">登录</button>
+        <div class="auth-link">
+          <a onclick="switchAuthTab('forgot')">忘记密码？</a>
+        </div>
+      </div>
+
+      <!-- Register Form -->
+      <div class="auth-form" id="registerForm">
+        <div class="auth-input-group">
+          <label class="auth-label">邮箱</label>
+          <input class="auth-input" type="email" id="regEmail" placeholder="your@email.com" autocomplete="email">
+        </div>
+        <div class="auth-input-group">
+          <label class="auth-label">密码</label>
+          <input class="auth-input" type="password" id="regPassword" placeholder="至少 6 位" autocomplete="new-password">
+        </div>
+        <div class="auth-input-group">
+          <label class="auth-label">确认密码</label>
+          <input class="auth-input" type="password" id="regPasswordConfirm" placeholder="再次输入密码" autocomplete="new-password">
+        </div>
+        <button class="auth-btn" onclick="handleRegister()">注册</button>
+      </div>
+
+      <!-- Forgot Password Form -->
+      <div class="auth-form" id="forgotForm">
+        <div class="auth-input-group">
+          <label class="auth-label">输入注册邮箱，我们会发送重置链接</label>
+          <input class="auth-input" type="email" id="forgotEmail" placeholder="your@email.com">
+        </div>
+        <button class="auth-btn" onclick="handleForgotPassword()">发送重置邮件</button>
+        <div class="auth-link">
+          <a onclick="switchAuthTab('login')">← 返回登录</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Main App (hidden until logged in) ===== -->
+  <div id="mainApp" style="display:none;">
+
+    <!-- Header -->
+    <div class="header">
+      <div class="header-top">
+        <div>
+          <div class="header-title">每日打卡</div>
+          <div class="header-date" id="headerDate"></div>
+        </div>
+        <div class="header-actions">
+          <button class="header-btn" onclick="showDatePicker()" title="选择日期">📅</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Progress Section -->
+    <div class="progress-section" id="progressSection">
+      <div class="tree-container">
+        <svg class="progress-ring" viewBox="0 0 140 140">
+          <circle class="progress-ring-bg" cx="70" cy="70" r="65"></circle>
+          <circle class="progress-ring-fill" id="progressRing" cx="70" cy="70" r="65"></circle>
+        </svg>
+        <div class="tree-icon" id="treeIcon">🌱</div>
+      </div>
+      <div class="progress-text"><span id="progressPercent">0</span>%</div>
+      <div class="progress-sub" id="progressSub">今天还没开始哦，加油！</div>
+      <div class="streak-badge" id="streakBadge">
+        <span>🔥</span>
+        <span>已连续打卡 <strong id="streakCount">0</strong> 天</span>
+      </div>
+    </div>
+
+    <!-- Today Tab -->
+    <div class="tab-content active" id="tabToday">
+      <div id="taskList"></div>
+    </div>
+
+    <!-- Calendar Tab -->
+    <div class="tab-content" id="tabCalendar">
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="calendar-section">
+        <div class="calendar-nav">
+          <button class="calendar-btn" onclick="changeMonth(-1)">◀</button>
+          <div class="calendar-month" id="calendarMonth"></div>
+          <button class="calendar-btn" onclick="changeMonth(1)">▶</button>
+        </div>
+        <div class="calendar-weekdays">
+          <div class="calendar-weekday">一</div><div class="calendar-weekday">二</div>
+          <div class="calendar-weekday">三</div><div class="calendar-weekday">四</div>
+          <div class="calendar-weekday">五</div><div class="calendar-weekday">六</div>
+          <div class="calendar-weekday">日</div>
+        </div>
+        <div class="calendar-days" id="calendarDays"></div>
+      </div>
+      <div id="selectedDayDetail"></div>
+    </div>
+
+    <!-- Templates Tab -->
+    <div class="tab-content" id="tabTemplates">
+      <div class="section-label">任务模板</div>
+      <div id="templateList"></div>
+      <div style="padding: 8px 0;">
+        <button class="btn btn-primary btn-block" onclick="showImportModal()">📄 导入 MD 文档</button>
+      </div>
+      <div class="section-label" style="margin-top:8px;">日期分配规则</div>
+      <div id="dayRuleSection"></div>
+    </div>
+
+    <!-- Settings Tab -->
+    <div class="tab-content" id="tabSettings">
+      <div class="settings-card" id="userCard"></div>
+      <div class="settings-card">
+        <div class="settings-title">数据管理</div>
+        <div class="settings-item" onclick="manualSync()">
+          <div class="settings-item-left">
+            <div class="settings-icon green">☁️</div>
+            <span class="settings-item-text">立即同步到云端</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
+        <div class="settings-item" onclick="exportData()">
+          <div class="settings-item-left">
+            <div class="settings-icon green">📤</div>
+            <span class="settings-item-text">导出本地 JSON 备份</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
+        <div class="settings-item" onclick="importDataFromFile()">
+          <div class="settings-item-left">
+            <div class="settings-icon blue">📥</div>
+            <span class="settings-item-text">从本地 JSON 导入</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
+        <div class="settings-item" onclick="confirmClearData()">
+          <div class="settings-item-left">
+            <div class="settings-icon red">🗑️</div>
+            <span class="settings-item-text danger-text">清除所有数据</span>
+          </div>
+          <span class="settings-arrow">›</span>
+        </div>
+      </div>
+      <div class="settings-card">
+        <div class="settings-title">关于</div>
+        <div class="settings-item">
+          <div class="settings-item-left">
+            <div class="settings-icon green">🌳</div>
+            <span class="settings-item-text">每日打卡 v2.0</span>
+          </div>
+        </div>
+      </div>
+      <div style="text-align:center;padding:20px;color:var(--text-light);font-size:13px;">
+        坚持打卡，遇见更好的自己 🌿
+      </div>
+    </div>
+
+    <!-- Bottom Tab Bar -->
+    <div class="tab-bar">
+      <button class="tab-item active" data-tab="tabToday" onclick="switchTab('tabToday')">
+        <span class="tab-icon">✅</span><span class="tab-label">今日</span>
+      </button>
+      <button class="tab-item" data-tab="tabCalendar" onclick="switchTab('tabCalendar')">
+        <span class="tab-icon">📊</span><span class="tab-label">统计</span>
+      </button>
+      <button class="tab-item" data-tab="tabTemplates" onclick="switchTab('tabTemplates')">
+        <span class="tab-icon">📋</span><span class="tab-label">模板</span>
+      </button>
+      <button class="tab-item" data-tab="tabSettings" onclick="switchTab('tabSettings')">
+        <span class="tab-icon">⚙️</span><span class="tab-label">设置</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Import Modal -->
+  <div class="modal-overlay" id="importModal">
+    <div class="modal-content">
+      <div class="modal-handle"></div>
+      <div class="modal-title">导入任务模板</div>
+      <div class="form-group">
+        <label class="form-label">模板名称</label>
+        <input type="text" id="templateName" class="form-textarea" style="min-height:auto;height:42px;font-family:inherit;" placeholder="例如：工作日、休息日、学习日...">
+      </div>
+      <div class="form-group">
+        <label class="form-label">上传 MD 文件</label>
+        <div class="file-upload" id="fileUpload" onclick="document.getElementById('mdFileInput').click()">
+          <div class="file-upload-icon">📄</div>
+          <div class="file-upload-text">点击上传或拖拽 .md 文件到这里</div>
+          <input type="file" id="mdFileInput" accept=".md,.markdown,.txt" onchange="handleFileUpload(event)">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">或直接编辑 Markdown 内容</label>
+        <textarea class="form-textarea" id="mdContent" placeholder="## 📚 学习&#10;- [ ] 背单词&#10;- [ ] 刷题&#10;&#10;## 🏃 运动&#10;- [ ] 跑步 30 分钟"></textarea>
+        <div class="form-hint">使用 ## 定义分类，使用 - [ ] 定义任务项。</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">应用到哪些天？</label>
+        <div class="day-type-grid" id="applyDays">
+          <div class="day-type-item" data-day="1" onclick="toggleApplyDay(this)">一</div>
+          <div class="day-type-item" data-day="2" onclick="toggleApplyDay(this)">二</div>
+          <div class="day-type-item" data-day="3" onclick="toggleApplyDay(this)">三</div>
+          <div class="day-type-item" data-day="4" onclick="toggleApplyDay(this)">四</div>
+          <div class="day-type-item" data-day="5" onclick="toggleApplyDay(this)">五</div>
+          <div class="day-type-item" data-day="6" onclick="toggleApplyDay(this)">六</div>
+          <div class="day-type-item" data-day="0" onclick="toggleApplyDay(this)">日</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-outline" style="flex:1;" onclick="closeModal('importModal')">取消</button>
+        <button class="btn btn-primary" style="flex:1;" onclick="saveTemplate()">保存模板</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Template Modal -->
+  <div class="modal-overlay" id="editTemplateModal">
+    <div class="modal-content">
+      <div class="modal-handle"></div>
+      <div class="modal-title" id="editTemplateTitle">编辑模板</div>
+      <div class="form-group">
+        <label class="form-label">模板名称</label>
+        <input type="text" id="editTemplateName" class="form-textarea" style="min-height:auto;height:42px;font-family:inherit;">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Markdown 内容</label>
+        <textarea class="form-textarea" id="editMdContent" style="min-height:240px;"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">应用到哪些天？</label>
+        <div class="day-type-grid" id="editApplyDays">
+          <div class="day-type-item" data-day="1" onclick="toggleApplyDay(this)">一</div>
+          <div class="day-type-item" data-day="2" onclick="toggleApplyDay(this)">二</div>
+          <div class="day-type-item" data-day="3" onclick="toggleApplyDay(this)">三</div>
+          <div class="day-type-item" data-day="4" onclick="toggleApplyDay(this)">四</div>
+          <div class="day-type-item" data-day="5" onclick="toggleApplyDay(this)">五</div>
+          <div class="day-type-item" data-day="6" onclick="toggleApplyDay(this)">六</div>
+          <div class="day-type-item" data-day="0" onclick="toggleApplyDay(this)">日</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-outline" style="flex:1;" onclick="closeModal('editTemplateModal')">取消</button>
+        <button class="btn btn-primary" style="flex:1;" onclick="updateTemplate()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div class="modal-overlay" id="changePwdModal">
+    <div class="modal-content" style="max-height:50vh;">
+      <div class="modal-handle"></div>
+      <div class="modal-title">修改密码</div>
+      <div class="auth-error" id="pwdError"></div>
+      <div class="form-group">
+        <label class="form-label">新密码</label>
+        <input type="password" id="newPassword" class="auth-input" placeholder="至少 6 位" autocomplete="new-password">
+      </div>
+      <div class="form-group">
+        <label class="form-label">确认新密码</label>
+        <input type="password" id="newPasswordConfirm" class="auth-input" placeholder="再次输入" autocomplete="new-password">
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-outline" style="flex:1;" onclick="closeModal('changePwdModal')">取消</button>
+        <button class="btn btn-primary" style="flex:1;" onclick="handleChangePassword()">确认修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Date Picker Modal -->
+  <div class="modal-overlay" id="datePickerModal">
+    <div class="modal-content" style="max-height:50vh;">
+      <div class="modal-handle"></div>
+      <div class="modal-title">选择日期</div>
+      <div style="margin-bottom:12px;">
+        <input type="date" id="datePickerInput" style="width:100%;padding:12px;border:2px solid var(--border);border-radius:10px;font-size:16px;outline:none;">
+      </div>
+      <button class="btn btn-primary btn-block" onclick="jumpToDate(document.getElementById('datePickerInput').value)">确定</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div class="confetti-container" id="confettiContainer"></div>
+
+  <script>
+    // ╔══════════════════════════════════════════════╗
+    // ║  ⚙️  Supabase 配置 — 替换为你自己的值       ║
+    // ╚══════════════════════════════════════════════╝
+    const SUPABASE_URL  = 'https://joqcdenoecfvprfzpupo.supabase.co';       // 例如 https://xxxxx.supabase.co
+    const SUPABASE_KEY  = 'sb_publishable_jnkg5yZvSVw-NagwRLVbcw_KYnV8dJ0';  // 例如 eyJhbGciOi...
+
+    // ===== Supabase Client =====
+    let sb = null;
+    try { sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY); } catch(e) { console.warn('Supabase init skipped'); }
+
+    // ===== State =====
+    const STORAGE_KEY = 'daily_checkin_data';
+    const defaultCategoryEmojis = ['📚','🏃','🏠','💼','🎨','🧘','📝','🎵','🍎','💪'];
+    let appState = getDefaultState();
+    let currentUser = null;
+    let currentViewDate = new Date();
+    let calendarViewMonth = new Date();
+    let selectedCalendarDate = null;
+    let editingTemplateId = null;
+    let syncTimer = null;
+    let lastSyncStatus = 'idle'; // idle | syncing | synced | error
+
+    function getDefaultState() {
+      return { templates: {}, dayRules: {}, dateOverrides: {}, records: {}, createdAt: new Date().toISOString() };
+    }
+
+    function getUserStorageKey() {
+      return currentUser ? `${STORAGE_KEY}_${currentUser.id}` : STORAGE_KEY;
+    }
+
+    function loadStateLocal() {
+      try {
+        const data = localStorage.getItem(getUserStorageKey());
+        if (data) {
+          const parsed = JSON.parse(data);
+          if (!parsed.dayRules) parsed.dayRules = {};
+          if (!parsed.dateOverrides) parsed.dateOverrides = {};
+          return parsed;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function saveStateLocal() {
+      try { localStorage.setItem(getUserStorageKey(), JSON.stringify(appState)); } catch (e) {}
+    }
+
+    function saveState() {
+      saveStateLocal();
+      scheduleSyncToCloud();
+    }
+
+    // ===== Cloud Sync (Supabase) =====
+    async function syncToCloud() {
+      if (!sb || !currentUser) return;
+      lastSyncStatus = 'syncing';
+      renderUserCard();
+      try {
+        const { data: existing } = await sb.from('user_data').select('id').eq('id', currentUser.id).single();
+        if (existing) {
+          await sb.from('user_data').update({ data: appState }).eq('id', currentUser.id);
+        } else {
+          await sb.from('user_data').insert({ id: currentUser.id, data: appState });
+        }
+        lastSyncStatus = 'synced';
+      } catch (e) {
+        console.error('Sync to cloud failed:', e);
+        lastSyncStatus = 'error';
+      }
+      renderUserCard();
+    }
+
+    async function loadFromCloud() {
+      if (!sb || !currentUser) return null;
+      try {
+        const { data, error } = await sb.from('user_data').select('data').eq('id', currentUser.id).single();
+        if (error && error.code === 'PGRST116') return null; // no row
+        if (error) throw error;
+        return data?.data || null;
+      } catch (e) {
+        console.error('Load from cloud failed:', e);
+        return null;
+      }
+    }
+
+    function scheduleSyncToCloud() {
+      if (!sb || !currentUser) return;
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => syncToCloud(), 5000); // 5 seconds debounce
+    }
+
+    async function manualSync() {
+      if (!sb || !currentUser) { showToast('未连接云端'); return; }
+      showToast('同步中...');
+      await syncToCloud();
+      showToast(lastSyncStatus === 'synced' ? '☁️ 同步成功' : '同步失败，请重试');
+    }
+
+    // ===== Auth =====
+    function showAuthError(msg) {
+      const el = document.getElementById('authError');
+      el.textContent = msg; el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 5000);
+    }
+    function showAuthSuccess(msg) {
+      const el = document.getElementById('authSuccess');
+      el.textContent = msg; el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 5000);
+    }
+    function clearAuthMessages() {
+      document.getElementById('authError').classList.remove('show');
+      document.getElementById('authSuccess').classList.remove('show');
+    }
+
+    function switchAuthTab(tab) {
+      clearAuthMessages();
+      document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.auth-form').forEach(f => f.classList.remove('active'));
+      if (tab === 'login') {
+        document.querySelectorAll('.auth-tab')[0].classList.add('active');
+        document.getElementById('loginForm').classList.add('active');
+      } else if (tab === 'register') {
+        document.querySelectorAll('.auth-tab')[1].classList.add('active');
+        document.getElementById('registerForm').classList.add('active');
+      } else if (tab === 'forgot') {
+        document.getElementById('forgotForm').classList.add('active');
+      }
+    }
+
+    async function handleLogin() {
+      if (!sb) { showAuthError('服务未配置'); return; }
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      if (!email || !password) { showAuthError('请输入邮箱和密码'); return; }
+
+      const btn = document.querySelector('#loginForm .auth-btn');
+      btn.disabled = true; btn.textContent = '登录中...';
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      btn.disabled = false; btn.textContent = '登录';
+
+      if (error) {
+        const msg = error.message.includes('Invalid login') ? '邮箱或密码错误' : error.message;
+        showAuthError(msg);
+        return;
+      }
+      // Auth state change will handle the rest
+    }
+
+    async function handleRegister() {
+      if (!sb) { showAuthError('服务未配置'); return; }
+      const email = document.getElementById('regEmail').value.trim();
+      const password = document.getElementById('regPassword').value;
+      const confirm = document.getElementById('regPasswordConfirm').value;
+      if (!email || !password) { showAuthError('请填写所有字段'); return; }
+      if (password.length < 6) { showAuthError('密码至少 6 位'); return; }
+      if (password !== confirm) { showAuthError('两次密码不一致'); return; }
+
+      const btn = document.querySelector('#registerForm .auth-btn');
+      btn.disabled = true; btn.textContent = '注册中...';
+      const { data, error } = await sb.auth.signUp({ email, password });
+      btn.disabled = false; btn.textContent = '注册';
+
+      if (error) { showAuthError(error.message); return; }
+      if (data.user && !data.session) {
+        showAuthSuccess('注册成功！请查收验证邮件后登录。');
+        switchAuthTab('login');
+      }
+      // If auto-confirmed, auth state change handles it
+    }
+
+    async function handleForgotPassword() {
+      if (!sb) return;
+      const email = document.getElementById('forgotEmail').value.trim();
+      if (!email) { showAuthError('请输入邮箱'); return; }
+      const { error } = await sb.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname
+      });
+      if (error) { showAuthError(error.message); return; }
+      showAuthSuccess('重置邮件已发送，请查收邮箱。');
+    }
+
+    async function handleChangePassword() {
+      if (!sb) return;
+      const pw = document.getElementById('newPassword').value;
+      const pwc = document.getElementById('newPasswordConfirm').value;
+      const errEl = document.getElementById('pwdError');
+      errEl.classList.remove('show');
+      if (pw.length < 6) { errEl.textContent = '密码至少 6 位'; errEl.classList.add('show'); return; }
+      if (pw !== pwc) { errEl.textContent = '两次密码不一致'; errEl.classList.add('show'); return; }
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) { errEl.textContent = error.message; errEl.classList.add('show'); return; }
+      closeModal('changePwdModal');
+      showToast('密码修改成功');
+    }
+
+    async function handleLogout() {
+      if (!confirm('确定要退出登录吗？')) return;
+      // Sync before logout
+      if (syncTimer) { clearTimeout(syncTimer); await syncToCloud(); }
+      if (sb) await sb.auth.signOut();
+      currentUser = null;
+      appState = getDefaultState();
+      document.getElementById('mainApp').style.display = 'none';
+      document.getElementById('authScreen').classList.remove('hidden');
+    }
+
+    async function onAuthReady(user) {
+      currentUser = user;
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('mainApp').style.display = '';
+
+      // Load data: cloud first, fallback to local
+      const cloudData = await loadFromCloud();
+      const localData = loadStateLocal();
+
+      if (cloudData) {
+        appState = cloudData;
+        if (!appState.dayRules) appState.dayRules = {};
+        if (!appState.dateOverrides) appState.dateOverrides = {};
+        saveStateLocal(); // cache locally
+      } else if (localData) {
+        appState = localData;
+        // Push local data to cloud for first time
+        await syncToCloud();
+      } else {
+        // Brand new user → load preset template
+        appState = getDefaultState();
+        loadPresetWorkday();
+        saveStateLocal();
+        await syncToCloud();
+      }
+
+      renderAll();
+    }
+
+    // ===== Preset Workday Template =====
+    const PRESET_WORKDAY_MD = `## 晨间固定｜健康打底
+- [ ] 7:20准时起床，饮用晨起温水
+- [ ] 烧水，同步制作早餐+自备午餐
+- [ ] 猫咪喂养、更换饮水
+- [ ] 15分钟居家轻锻炼
+- [ ] 打包餐食、洗漱整理，准时出门
+
+## 通勤准则｜反舒适+碎片成长
+- [ ] 下地铁全程爬楼梯，不坐电梯
+- [ ] 地铁阅读25分钟，专注深度输入
+
+## 到岗晨间｜平稳开启
+- [ ] 清洗水杯，冲泡燕麦，搭配鸡蛋、蓝莓完成早餐
+
+## 上午工作 09:30–11:30｜深度专注
+- [ ] 聚焦当日核心要事，优先完成高价值任务
+- [ ] 全程自查体态，保持标准坐姿
+- [ ] 减少碎片化闲聊与无效消息干扰
+
+## 午休修复｜大脑重启
+- [ ] 13:10–13:25 15分钟冥想，清空杂念、恢复精力
+
+## 下午工作 13:30–17:30｜高效续航
+- [ ] 冲泡咖啡，快速进入工作状态
+- [ ] 15:30–16:00 短时休息，放松身心
+- [ ] 持续专注，稳定体态，高效推进事务
+
+## 每日饮水指标｜基础健康
+- [ ] 晨起温水、燕麦饮品、下午咖啡、两杯白开水，饮水足额达标
+
+## 晚间时段｜工作+轻复盘
+- [ ] 17:30 按时晚餐，起身活动拉伸
+- [ ] 19:00–20:00 集中处理遗留/进阶提升工作
+- [ ] 19:30 极简复盘：工作完成度+问题记录+明日优化方向
+
+## 下班通勤｜平稳过渡
+- [ ] 20:00 准时下班打卡，规律通勤返程
+
+## 居家晚间｜生活秩序
+- [ ] 到家照料猫咪，完成基础喂养
+- [ ] 22:30前完成洗澡、刷牙全套洗漱
+- [ ] 23:00前上床阅读，沉淀思考
+- [ ] 23:30准时关灯，规律入睡
+
+## 成长进阶硬性要求｜拉开差距关键
+- [ ] 单本书读完后，输出落地式心得：提炼核心观点+3条可执行行动
+- [ ] 每日锁定1件「长期复利事」：技能精进/认知提升/流程优化
+- [ ] 每日精简1项低效行为，逐步减少内耗与时间浪费`;
+
+    function loadPresetWorkday() {
+      const cats = parseMD(PRESET_WORKDAY_MD).filter(c => c.tasks.length > 0);
+      if (cats.length > 0) {
+        const id = 'tpl_workday_preset';
+        appState.templates[id] = { name: '工作日 · 进阶成长版', categories: cats };
+        appState.dayRules[id] = [1, 2, 3, 4, 5];
+      }
+    }
+
+    // ===== Utility =====
+    function dateStr(d) {
+      const dd = d instanceof Date ? d : new Date(d);
+      return dd.getFullYear()+'-'+String(dd.getMonth()+1).padStart(2,'0')+'-'+String(dd.getDate()).padStart(2,'0');
+    }
+    function formatDateCN(d) {
+      const dd = d instanceof Date ? d : new Date(d);
+      const w = ['日','一','二','三','四','五','六'];
+      return `${dd.getMonth()+1}月${dd.getDate()}日 星期${w[dd.getDay()]}`;
+    }
+    function isToday(d) { return dateStr(d) === dateStr(new Date()); }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 1800);
+    }
+    function generateId() { return 'tpl_'+Date.now().toString(36)+Math.random().toString(36).substr(2,5); }
+    function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+    // ===== MD Parser =====
+    function parseMD(text) {
+      const categories = []; let cur = null;
+      for (let line of text.split('\n')) {
+        line = line.trim();
+        const hm = line.match(/^#{1,3}\s+(.+)$/);
+        if (hm) { cur = { name: hm[1].trim(), tasks: [] }; categories.push(cur); continue; }
+        const tm = line.match(/^[-*]\s+\[[ x]?\]\s+(.+)$/i) || line.match(/^[-*]\s+(.+)$/);
+        if (tm && cur) { cur.tasks.push(tm[1].trim()); }
+        else if (tm && !cur) { cur = { name: '📋 默认分类', tasks: [] }; categories.push(cur); cur.tasks.push(tm[1].trim()); }
+      }
+      return categories;
+    }
+    function templateToMD(tpl) {
+      let md = '';
+      for (const c of tpl.categories) { md += `## ${c.name}\n`; for (const t of c.tasks) md += `- [ ] ${t}\n`; md += '\n'; }
+      return md.trim();
+    }
+
+    // ===== Template Logic =====
+    function getTemplateForDate(d) {
+      const ds = dateStr(d);
+      const dd = d instanceof Date ? d : new Date(d);
+      const dow = dd.getDay();
+      if (appState.dateOverrides[ds]) { const t = appState.templates[appState.dateOverrides[ds]]; if (t) return { id: appState.dateOverrides[ds], ...t }; }
+      for (const [tId, days] of Object.entries(appState.dayRules)) { if (days.includes(dow) && appState.templates[tId]) return { id: tId, ...appState.templates[tId] }; }
+      const fId = Object.keys(appState.templates)[0];
+      if (fId) return { id: fId, ...appState.templates[fId] };
+      return null;
+    }
+    function getTotalTasks(t) { return t ? t.categories.reduce((s,c) => s+c.tasks.length, 0) : 0; }
+    function getCompletedTasks(ds, t) {
+      if (!t) return 0;
+      const r = appState.records[ds] || {}; const s = r.taskStates || {};
+      let c = 0; t.categories.forEach((cat,ci) => { cat.tasks.forEach((_,ti) => { if (s[`${ci}-${ti}`]) c++; }); }); return c;
+    }
+    function getCompletionRate(ds) {
+      const t = getTemplateForDate(new Date(ds)); if (!t) return -1;
+      const total = getTotalTasks(t); if (!total) return -1;
+      return getCompletedTasks(ds, t) / total;
+    }
+
+    // ===== Streak =====
+    function calculateStreak() {
+      let streak = 0, d = new Date();
+      if (getCompletionRate(dateStr(d)) < 1) d.setDate(d.getDate()-1);
+      while (true) {
+        const ds = dateStr(d), rate = getCompletionRate(ds);
+        if (rate >= 1) { streak++; d.setDate(d.getDate()-1); }
+        else if (rate === -1) { d.setDate(d.getDate()-1); if (d < new Date('2020-01-01')) break; }
+        else break;
+      }
+      return streak;
+    }
+
+    // ===== Tree & Messages =====
+    function getTreeStage(p) {
+      if (p===0) return '🌱'; if (p<=20) return '🌿'; if (p<=40) return '☘️';
+      if (p<=60) return '🪴'; if (p<=80) return '🌲'; if (p<100) return '🌳'; return '🎄';
+    }
+    function getProgressMsg(p) {
+      if (p===0) return '今天还没开始哦，加油！'; if (p<=25) return '已经开始啦，继续保持！';
+      if (p<=50) return '进度不错，再接再厉！'; if (p<=75) return '已经过半了，冲冲冲！';
+      if (p<100) return '马上就完成了！💪'; return '🎉 今日任务全部完成！太棒了！';
+    }
+
+    // ===== Confetti =====
+    function showConfetti() {
+      const c = document.getElementById('confettiContainer');
+      const colors = ['#4CAF50','#81C784','#FF6D00','#FFD54F','#E91E63','#2196F3'];
+      for (let i=0;i<40;i++) {
+        const el = document.createElement('div'); el.className = 'confetti';
+        el.style.left = Math.random()*100+'%'; el.style.top = '-10px';
+        el.style.backgroundColor = colors[Math.floor(Math.random()*colors.length)];
+        el.style.animationDelay = Math.random()*0.5+'s';
+        el.style.animationDuration = (1+Math.random())+'s';
+        const sz = 6+Math.random()*8; el.style.width=sz+'px'; el.style.height=sz+'px';
+        if (Math.random()>0.5) el.style.borderRadius='50%';
+        c.appendChild(el);
+      }
+      setTimeout(() => { c.innerHTML=''; }, 2500);
+    }
+
+    // ===== Render =====
+    function renderAll() {
+      renderHeader(); renderProgress(); renderTaskList();
+      renderCalendar(); renderTemplateList(); renderDayRules();
+      renderStats(); renderUserCard();
+    }
+
+    function renderHeader() { document.getElementById('headerDate').textContent = formatDateCN(currentViewDate); }
+
+    function renderProgress() {
+      const ds = dateStr(currentViewDate), tpl = getTemplateForDate(currentViewDate);
+      const total = getTotalTasks(tpl), done = getCompletedTasks(ds, tpl);
+      const pct = total > 0 ? Math.round(done/total*100) : 0;
+      const ring = document.getElementById('progressRing');
+      ring.style.strokeDashoffset = 408.41 - (pct/100)*408.41;
+      const ti = document.getElementById('treeIcon');
+      ti.textContent = getTreeStage(pct);
+      ti.style.transform = pct===100 ? 'translate(-50%,-50%) scale(1.2)' : 'translate(-50%,-50%) scale(1)';
+      document.getElementById('progressPercent').textContent = pct;
+      document.getElementById('progressSub').textContent = getProgressMsg(pct);
+      document.getElementById('streakCount').textContent = calculateStreak();
+    }
+
+    function renderTaskList() {
+      const container = document.getElementById('taskList');
+      const ds = dateStr(currentViewDate), tpl = getTemplateForDate(currentViewDate);
+      if (!tpl) {
+        container.innerHTML = `<div class="empty-state"><div class="empty-icon">📝</div><div class="empty-title">还没有任务模板</div><div class="empty-desc">导入一个 Markdown 文档来创建你的每日任务清单吧！</div><button class="empty-btn" onclick="switchTab('tabTemplates');showImportModal();">📄 导入 MD 文档</button></div>`;
+        return;
+      }
+      const record = appState.records[ds] || { taskStates:{}, completedAt:{} };
+      let html = '';
+      if (!isToday(currentViewDate)) html = `<div style="text-align:center;margin-bottom:12px;"><button class="btn btn-sm btn-outline" onclick="goToToday()">← 返回今天</button></div>`;
+      tpl.categories.forEach((cat,ci) => {
+        const catDone = cat.tasks.filter((_,ti) => record.taskStates[`${ci}-${ti}`]).length;
+        const allDone = catDone===cat.tasks.length && cat.tasks.length>0;
+        const em = cat.name.match(/^(\p{Emoji_Presentation}|\p{Emoji}\uFE0F?)/u);
+        const emoji = em ? em[0] : defaultCategoryEmojis[ci%defaultCategoryEmojis.length];
+        const name = em ? cat.name.replace(em[0],'').trim() : cat.name;
+        html += `<div class="category-card" style="animation-delay:${ci*0.05}s"><div class="category-header"><div class="category-left"><span class="category-emoji">${emoji}</span><span class="category-name">${name||cat.name}</span></div><span class="category-count ${allDone?'done':''}">${catDone}/${cat.tasks.length}</span></div><div class="category-tasks">`;
+        cat.tasks.forEach((task,ti) => {
+          const key=`${ci}-${ti}`, done=!!record.taskStates[key];
+          const time = record.completedAt[key] ? new Date(record.completedAt[key]).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '';
+          html += `<div class="task-item ${done?'completed':''}"><div class="task-checkbox ${done?'checked':''}" onclick="toggleTask('${ds}','${key}',${ci},${ti})"></div><span class="task-text">${task}</span>${time?`<span class="task-time">${time}</span>`:''}</div>`;
+        });
+        html += `</div></div>`;
+      });
+      container.innerHTML = html;
+    }
+
+    function toggleTask(ds, key) {
+      if (!appState.records[ds]) appState.records[ds] = { taskStates:{}, completedAt:{} };
+      const r = appState.records[ds], was = !!r.taskStates[key];
+      r.taskStates[key] = !was;
+      if (!was) r.completedAt[key] = new Date().toISOString(); else delete r.completedAt[key];
+      saveState();
+      const tpl = getTemplateForDate(new Date(ds));
+      const total = getTotalTasks(tpl), done = getCompletedTasks(ds, tpl);
+      renderProgress(); renderTaskList();
+      if (done===total && total>0 && !was) { showConfetti(); showToast('🎉 今日任务全部完成！'); }
+    }
+
+    // ===== Calendar =====
+    function renderCalendar() {
+      const y = calendarViewMonth.getFullYear(), m = calendarViewMonth.getMonth();
+      document.getElementById('calendarMonth').textContent = `${y}年${m+1}月`;
+      let sd = new Date(y,m,1).getDay()-1; if (sd<0) sd=6;
+      const dim = new Date(y,m+1,0).getDate(), today = dateStr(new Date());
+      let html = '';
+      for (let i=0;i<sd;i++) html += '<div class="calendar-day empty"></div>';
+      for (let d=1;d<=dim;d++) {
+        const ds = dateStr(new Date(y,m,d)), rate = getCompletionRate(ds);
+        let cls = 'calendar-day';
+        if (ds===today) cls += ' today';
+        if (rate>=1) cls += ' completion-full'; else if (rate>=0.7) cls += ' completion-high';
+        else if (rate>=0.4) cls += ' completion-mid'; else if (rate>0) cls += ' completion-low';
+        const sel = selectedCalendarDate===ds ? 'box-shadow:0 0 0 2px var(--primary);' : '';
+        const dot = rate>0&&rate<1 ? 'var(--accent)' : 'transparent';
+        html += `<div class="${cls}" onclick="selectCalendarDate('${ds}')" style="${sel}"><span class="day-num">${d}</span><span class="day-dot" style="background:${dot}"></span></div>`;
+      }
+      document.getElementById('calendarDays').innerHTML = html;
+      if (selectedCalendarDate) renderSelectedDayDetail(selectedCalendarDate);
+    }
+    function changeMonth(d) { calendarViewMonth.setMonth(calendarViewMonth.getMonth()+d); selectedCalendarDate=null; renderCalendar(); }
+    function selectCalendarDate(ds) { selectedCalendarDate=ds; renderCalendar(); }
+    function renderSelectedDayDetail(ds) {
+      const c = document.getElementById('selectedDayDetail'), tpl = getTemplateForDate(new Date(ds));
+      if (!tpl) { c.innerHTML = '<div class="selected-day-detail"><div style="text-align:center;color:var(--text-secondary);padding:12px;">该日无任务模板</div></div>'; return; }
+      const record = appState.records[ds]||{taskStates:{}}, total = getTotalTasks(tpl), done = getCompletedTasks(ds, tpl);
+      const pct = total>0?Math.round(done/total*100):0;
+      const bs = pct===100?'background:var(--primary);color:white;':pct>0?'background:var(--accent-bg);color:var(--accent);':'background:#f0f0f0;color:var(--text-secondary);';
+      let h = `<div class="selected-day-detail"><div class="selected-day-header"><div class="selected-day-title">${formatDateCN(new Date(ds))}</div><span class="selected-day-badge" style="${bs}">${pct}% · ${done}/${total}</span></div>`;
+      tpl.categories.forEach((cat,ci) => {
+        h += `<div style="font-size:13px;font-weight:600;color:var(--text-secondary);padding:6px 0 2px;">${cat.name}</div>`;
+        cat.tasks.forEach((t,ti) => {
+          const d = !!record.taskStates[`${ci}-${ti}`];
+          h += `<div class="mini-task ${d?'is-done':''}"><div class="mini-check ${d?'done':''}"></div><span>${t}</span></div>`;
+        });
+      });
+      h += `<div style="margin-top:12px;text-align:center;"><button class="btn btn-sm btn-outline" onclick="viewDayTasks('${ds}')">查看详情</button></div></div>`;
+      c.innerHTML = h;
+    }
+    function viewDayTasks(ds) { currentViewDate=new Date(ds); switchTab('tabToday'); renderAll(); }
+    function goToToday() { currentViewDate=new Date(); renderAll(); }
+
+    // ===== Stats =====
+    function renderStats() {
+      const streak = calculateStreak();
+      const y = calendarViewMonth.getFullYear(), m = calendarViewMonth.getMonth();
+      const dim = new Date(y,m+1,0).getDate();
+      let daysWithTasks=0, completedDays=0;
+      for (let d=1;d<=dim;d++) {
+        const date=new Date(y,m,d), ds=dateStr(date), tpl=getTemplateForDate(date);
+        if (tpl) { const tot=getTotalTasks(tpl); if (tot>0) { daysWithTasks++; if (getCompletedTasks(ds,tpl)===tot) completedDays++; } }
+      }
+      const rate = daysWithTasks>0?Math.round(completedDays/daysWithTasks*100):0;
+      document.getElementById('statsGrid').innerHTML = `<div class="stat-card"><div class="stat-value accent">${streak}</div><div class="stat-label">连续打卡</div></div><div class="stat-card"><div class="stat-value">${completedDays}</div><div class="stat-label">本月完成天</div></div><div class="stat-card"><div class="stat-value">${rate}%</div><div class="stat-label">本月完成率</div></div>`;
+    }
+
+    // ===== Template Management =====
+    function renderTemplateList() {
+      const c = document.getElementById('templateList'), tpls = appState.templates, ids = Object.keys(tpls);
+      if (!ids.length) { c.innerHTML = '<div class="settings-card" style="padding:20px;text-align:center;color:var(--text-secondary);">还没有模板，点击下方按钮导入</div>'; return; }
+      const dn = ['日','一','二','三','四','五','六'];
+      let h = '';
+      ids.forEach(id => {
+        const t = tpls[id], days = appState.dayRules[id]||[];
+        const ds = days.length>0?days.map(d=>`周${dn[d]}`).join(' '):'未分配';
+        const tc = t.categories.reduce((s,c)=>s+c.tasks.length,0);
+        h += `<div class="settings-card"><div class="settings-item" onclick="editTemplate('${id}')"><div class="settings-item-left"><div class="settings-icon green">📋</div><div><div class="settings-item-text">${t.name}</div><div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${tc} 项任务 · ${ds}</div></div></div><span class="settings-arrow">›</span></div><div style="padding:4px 16px 10px;display:flex;gap:8px;justify-content:flex-end;"><button class="btn btn-sm btn-outline" onclick="editTemplate('${id}')">编辑</button><button class="btn btn-sm" style="background:var(--danger-bg);color:var(--danger);" onclick="deleteTemplate('${id}')">删除</button></div></div>`;
+      });
+      c.innerHTML = h;
+    }
+    function renderDayRules() {
+      const c = document.getElementById('dayRuleSection'), dn=['一','二','三','四','五','六','日'], nums=[1,2,3,4,5,6,0];
+      const tpls=appState.templates, ids=Object.keys(tpls);
+      if (!ids.length) { c.innerHTML='<div class="settings-card" style="padding:16px;text-align:center;color:var(--text-secondary);">请先创建模板</div>'; return; }
+      const d2t = {}; for (const [tid,days] of Object.entries(appState.dayRules)) for (const d of days) d2t[d]=tid;
+      let h='<div class="settings-card" style="padding:16px;"><div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">每个星期几使用哪个模板：</div>';
+      nums.forEach((n,i) => {
+        const cur = d2t[n]||'';
+        h += `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;${i<6?'border-bottom:1px solid var(--border);':''}"><span style="font-size:14px;font-weight:500;">周${dn[i]}</span><select style="border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px;outline:none;min-width:120px;" onchange="setDayRule(${n},this.value)"><option value="">不打卡</option>${ids.map(id=>`<option value="${id}" ${cur===id?'selected':''}>${tpls[id].name}</option>`).join('')}</select></div>`;
+      });
+      h += '</div>'; c.innerHTML = h;
+    }
+    function setDayRule(day, tid) {
+      for (const [id,days] of Object.entries(appState.dayRules)) { appState.dayRules[id]=days.filter(d=>d!==day); if (!appState.dayRules[id].length) delete appState.dayRules[id]; }
+      if (tid) { if (!appState.dayRules[tid]) appState.dayRules[tid]=[]; appState.dayRules[tid].push(day); }
+      saveState(); renderAll();
+    }
+
+    // ===== User Card (Settings) =====
+    function renderUserCard() {
+      const c = document.getElementById('userCard');
+      if (!c) return;
+      const email = currentUser?.email || '未登录';
+      const initial = email.charAt(0).toUpperCase();
+      const syncDot = lastSyncStatus==='syncing'?'syncing':lastSyncStatus==='error'?'error':'';
+      const syncText = lastSyncStatus==='syncing'?'同步中...':lastSyncStatus==='error'?'同步失败':'数据已同步';
+      c.innerHTML = `<div class="user-info-row"><div class="user-avatar">${initial}</div><div style="flex:1;"><div class="user-email">${email}</div><div class="user-sync-status"><span class="sync-dot ${syncDot}"></span>${syncText}</div></div></div><div class="settings-item" onclick="document.getElementById('changePwdModal').classList.add('show')"><div class="settings-item-left"><div class="settings-icon orange">🔑</div><span class="settings-item-text">修改密码</span></div><span class="settings-arrow">›</span></div><div class="settings-item" onclick="handleLogout()"><div class="settings-item-left"><div class="settings-icon red">🚪</div><span class="settings-item-text danger-text">退出登录</span></div><span class="settings-arrow">›</span></div>`;
+    }
+
+    // ===== Tab =====
+    function switchTab(id) {
+      document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+      document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      document.querySelector(`[data-tab="${id}"]`).classList.add('active');
+      if (id==='tabCalendar') { renderCalendar(); renderStats(); }
+    }
+
+    // ===== Modals & Templates =====
+    function showImportModal() {
+      document.getElementById('importModal').classList.add('show');
+      document.getElementById('templateName').value='';
+      document.getElementById('mdContent').value='';
+      document.querySelectorAll('#applyDays .day-type-item').forEach(e=>e.classList.remove('workday'));
+    }
+    function toggleApplyDay(el) { el.classList.toggle('workday'); }
+    function handleFileUpload(e) {
+      const f=e.target.files[0]; if (!f) return;
+      const r=new FileReader();
+      r.onload=ev=>{ document.getElementById('mdContent').value=ev.target.result; if (!document.getElementById('templateName').value) document.getElementById('templateName').value=f.name.replace(/\.(md|markdown|txt)$/i,''); showToast('文件已加载'); };
+      r.readAsText(f);
+    }
+    function saveTemplate() {
+      const name=document.getElementById('templateName').value.trim(), md=document.getElementById('mdContent').value.trim();
+      if (!name) { showToast('请输入模板名称'); return; } if (!md) { showToast('请输入 Markdown 内容'); return; }
+      const cats=parseMD(md); if (!cats.length) { showToast('未识别到有效任务'); return; }
+      const id=generateId(); appState.templates[id]={name,categories:cats};
+      const days=[]; document.querySelectorAll('#applyDays .day-type-item.workday').forEach(e=>days.push(parseInt(e.dataset.day)));
+      if (days.length) { for (const [t,d] of Object.entries(appState.dayRules)) { appState.dayRules[t]=d.filter(x=>!days.includes(x)); if(!appState.dayRules[t].length) delete appState.dayRules[t]; } appState.dayRules[id]=days; }
+      saveState(); closeModal('importModal'); showToast('模板已保存！'); renderAll();
+    }
+    function editTemplate(id) {
+      editingTemplateId=id; const t=appState.templates[id]; if (!t) return;
+      document.getElementById('editTemplateTitle').textContent=`编辑: ${t.name}`;
+      document.getElementById('editTemplateName').value=t.name;
+      document.getElementById('editMdContent').value=templateToMD(t);
+      const days=appState.dayRules[id]||[];
+      document.querySelectorAll('#editApplyDays .day-type-item').forEach(e=>{ e.classList.remove('workday'); if (days.includes(parseInt(e.dataset.day))) e.classList.add('workday'); });
+      document.getElementById('editTemplateModal').classList.add('show');
+    }
+    function updateTemplate() {
+      if (!editingTemplateId) return;
+      const name=document.getElementById('editTemplateName').value.trim(), md=document.getElementById('editMdContent').value.trim();
+      if (!name||!md) { showToast('名称和内容不能为空'); return; }
+      const cats=parseMD(md); if (!cats.length) { showToast('未识别到有效任务'); return; }
+      appState.templates[editingTemplateId]={name,categories:cats};
+      const days=[]; document.querySelectorAll('#editApplyDays .day-type-item.workday').forEach(e=>days.push(parseInt(e.dataset.day)));
+      delete appState.dayRules[editingTemplateId];
+      for (const [t,d] of Object.entries(appState.dayRules)) { appState.dayRules[t]=d.filter(x=>!days.includes(x)); if(!appState.dayRules[t].length) delete appState.dayRules[t]; }
+      if (days.length) appState.dayRules[editingTemplateId]=days;
+      saveState(); closeModal('editTemplateModal'); showToast('模板已更新'); renderAll();
+    }
+    function deleteTemplate(id) {
+      if (!confirm('确定要删除这个模板吗？')) return;
+      delete appState.templates[id]; delete appState.dayRules[id];
+      saveState(); showToast('模板已删除'); renderAll();
+    }
+
+    // ===== Date Picker =====
+    function showDatePicker() { document.getElementById('datePickerInput').value=dateStr(currentViewDate); document.getElementById('datePickerModal').classList.add('show'); }
+    function jumpToDate(ds) { if (!ds) return; currentViewDate=new Date(ds); closeModal('datePickerModal'); renderAll(); }
+
+    // ===== Data Export/Import =====
+    function exportData() {
+      const blob=new Blob([JSON.stringify(appState,null,2)],{type:'application/json'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+      a.download=`daily-checkin-${dateStr(new Date())}.json`; a.click();
+      URL.revokeObjectURL(a.href); showToast('数据已导出');
+    }
+    function importDataFromFile() {
+      const inp=document.createElement('input'); inp.type='file'; inp.accept='.json';
+      inp.onchange=e=>{
+        const f=e.target.files[0]; if(!f) return;
+        const r=new FileReader();
+        r.onload=ev=>{
+          try {
+            const d=JSON.parse(ev.target.result);
+            if (d.templates) { appState=d; if(!appState.dayRules) appState.dayRules={}; if(!appState.dateOverrides) appState.dateOverrides={}; saveState(); renderAll(); showToast('数据已导入'); }
+            else showToast('无效的数据文件');
+          } catch(err) { showToast('数据格式错误'); }
+        };
+        r.readAsText(f);
+      };
+      inp.click();
+    }
+    function confirmClearData() {
+      if (confirm('确定要清除所有数据吗？') && confirm('再次确认：所有模板和打卡记录都将被删除。')) {
+        appState=getDefaultState(); saveState(); renderAll(); showToast('数据已清除');
+      }
+    }
+
+    // ===== Modal backdrop close =====
+    document.querySelectorAll('.modal-overlay').forEach(m=>{ m.addEventListener('click',e=>{ if(e.target===m) m.classList.remove('show'); }); });
+
+    // ===== File Drag & Drop =====
+    const fu=document.getElementById('fileUpload');
+    if(fu){
+      fu.addEventListener('dragover',e=>{e.preventDefault();fu.classList.add('drag-over');});
+      fu.addEventListener('dragleave',()=>fu.classList.remove('drag-over'));
+      fu.addEventListener('drop',e=>{
+        e.preventDefault(); fu.classList.remove('drag-over');
+        const f=e.dataTransfer.files[0]; if(f){ const r=new FileReader(); r.onload=ev=>{document.getElementById('mdContent').value=ev.target.result; if(!document.getElementById('templateName').value) document.getElementById('templateName').value=f.name.replace(/\.(md|markdown|txt)$/i,''); showToast('文件已加载');}; r.readAsText(f); }
+      });
+    }
+
+    // ===== PWA =====
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+    }
+
+    // ===== Handle password recovery redirect =====
+    async function checkRecoveryToken() {
+      if (!sb) return;
+      const hash = window.location.hash;
+      if (hash && hash.includes('type=recovery')) {
+        // Supabase will auto-set the session from the hash
+        showToast('请设置新密码');
+        // Wait for session to be established then show change password modal
+        setTimeout(() => {
+          if (currentUser) {
+            document.getElementById('changePwdModal').classList.add('show');
+          }
+        }, 1500);
+        // Clean up URL
+        history.replaceState(null, '', window.location.pathname);
+      }
+    }
+
+    // ===== Init =====
+    async function initApp() {
+      if (!sb || SUPABASE_URL === 'YOUR_SUPABASE_URL') {
+        // Supabase not configured → offline mode
+        const localData = loadStateLocal();
+        if (localData) appState = localData;
+        else { loadPresetWorkday(); saveStateLocal(); }
+        document.getElementById('authScreen').classList.add('hidden');
+        document.getElementById('mainApp').style.display = '';
+        renderAll();
+        return;
+      }
+
+      // Listen for auth changes
+      sb.auth.onAuthStateChange(async (event, session) => {
+        if (session?.user) {
+          await onAuthReady(session.user);
+          checkRecoveryToken();
+        } else if (event === 'SIGNED_OUT') {
+          currentUser = null;
+          document.getElementById('mainApp').style.display = 'none';
+          document.getElementById('authScreen').classList.remove('hidden');
+        }
+      });
+
+      // Check existing session
+      const { data: { session } } = await sb.auth.getSession();
+      if (session?.user) {
+        await onAuthReady(session.user);
+        checkRecoveryToken();
+      }
+      // If no session, auth screen is already visible
+    }
+
+    // Enter key support for auth forms
+    document.querySelectorAll('.auth-input').forEach(inp => {
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          const form = inp.closest('.auth-form');
+          if (form) form.querySelector('.auth-btn')?.click();
+        }
+      });
+    });
+
+    initApp();
+  </script>
+</body>
+</html>

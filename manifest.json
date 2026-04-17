@@ -1,0 +1,27 @@
+{
+  "name": "每日打卡 - Daily Check",
+  "short_name": "每日打卡",
+  "description": "一个游戏化的每日任务打卡应用，支持 Markdown 模板导入",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1B5E20",
+  "theme_color": "#1B5E20",
+  "orientation": "portrait",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='100' fill='%231B5E20'/><text x='256' y='360' font-size='300' text-anchor='middle'>🌳</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%231B5E20'/><text x='96' y='140' font-size='120' text-anchor='middle'>🌳</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["productivity", "lifestyle"],
+  "scope": "./"
+}
