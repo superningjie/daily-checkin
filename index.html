@@ -1103,10 +1103,14 @@
       let cloudData = null;
       let cloudLoadOk = false;
       try {
-        cloudData = await loadFromCloud();
+        // 云端加载最多等 5 秒，超时就用本地数据
+        cloudData = await Promise.race([
+          loadFromCloud(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Cloud load timeout')), 5000))
+        ]);
         cloudLoadOk = true;  // 请求成功（即使返回 null 也算成功，说明云端确实没数据）
       } catch(e) {
-        console.error('Cloud load failed during init:', e);
+        console.error('Cloud load failed during init:', e.message || e);
       }
       const localData = loadStateLocal();
 
@@ -1165,19 +1169,19 @@
         '| Templates:', Object.keys(appState.templates).length,
         '| Records:', Object.keys(appState.records).length);
 
-      // 保存到本地并同步到云端
+      // 先保存本地、立即渲染，不阻塞 UI
       saveStateLocal();
+      renderAll();
+
+      // 云端同步放到后台，不阻塞页面展示
       if (cloudLoadOk) {
-        // 只在云端连接正常时同步（避免覆盖云端好数据）
-        await syncToCloud();
+        syncToCloud().catch(e => console.error('Background sync failed:', e));
       }
 
       // 如果云端加载失败，提示用户
       if (!cloudLoadOk) {
         setTimeout(() => showToast('⚠️ 云端连接失败，使用本地数据'), 1000);
       }
-
-      renderAll();
     }
 
     // ===== Preset Workday Template =====
@@ -1721,23 +1725,32 @@
           document.getElementById('mainApp').style.display = 'none';
           document.getElementById('authScreen').classList.remove('hidden');
         } else if (event === 'TOKEN_REFRESHED') {
-          // Token 刷新后更新 currentUser 引用
-          if (session?.user) currentUser = session.user;
+          // Token 刷新后：更新 currentUser 引用，并确保已初始化
+          if (session?.user) {
+            if (!authInitialized) {
+              await onAuthReady(session.user);
+            } else {
+              currentUser = session.user;
+            }
+          }
         }
       });
 
-      // 备用方案：如果 onAuthStateChange 的 INITIAL_SESSION 未触发
-      // 等待短暂延时后检查
+      // 备用方案：如果 2 秒内 onAuthStateChange 没有完成初始化
       setTimeout(async () => {
         if (!authInitialized) {
           console.log('Fallback: checking session via getSession');
-          const { data: { session } } = await sb.auth.getSession();
-          if (session?.user) {
-            await onAuthReady(session.user);
-            checkRecoveryToken();
+          try {
+            const { data: { session } } = await sb.auth.getSession();
+            if (session?.user) {
+              await onAuthReady(session.user);
+              checkRecoveryToken();
+            }
+          } catch(e) {
+            console.error('Fallback getSession failed:', e);
           }
         }
-      }, 1500);
+      }, 2000);
     }
 
     // Enter key support for auth forms
